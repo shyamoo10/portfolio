@@ -775,7 +775,15 @@ export default function TerminalApp({ data }: { data: SiteData }) {
           </div>
         ) : (
           <>
-            <form className="term-form" onSubmit={submit}>
+            <form
+              className="term-form"
+              onSubmit={submit}
+              onClick={(event) => {
+                if (!(event.target as HTMLElement).closest("button")) {
+                  inputRef.current?.focus();
+                }
+              }}
+            >
               <label className="term-prompt" htmlFor="terminal-input">
                 shyam@portfolio:~$
               </label>
@@ -800,10 +808,11 @@ export default function TerminalApp({ data }: { data: SiteData }) {
                   style={{ width: `${Math.max(input.length, 0) + 1}ch` }}
                 />
                 <button
-                  type="submit"
+                  type="button"
                   className="term-cursor"
-                  aria-label="Run command"
+                  aria-label="Focus command input"
                   tabIndex={-1}
+                  onClick={() => inputRef.current?.focus()}
                 />
               </div>
             </form>

@@ -424,6 +424,7 @@ a {
   padding: 10px 20px;
   border-top: 1px solid color-mix(in srgb, var(--term-text) 16%, transparent);
   background: color-mix(in srgb, var(--term-text) 4%, transparent);
+  cursor: text;
 }
 
 .term-form:focus-within {
@@ -457,6 +458,7 @@ a {
   font-size: inherit;
   min-width: 1ch;
   max-width: 100%;
+  cursor: text;
 }
 
 .term-cursor {
