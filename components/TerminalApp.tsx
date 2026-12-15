@@ -84,16 +84,8 @@ function suggestCommand(input: string): string | null {
   return bestDistance <= 2 ? best : null;
 }
 
-function longestCommonPrefix(values: string[]): string {
-  if (values.length === 0) return "";
-  let prefix = values[0];
-  for (const value of values.slice(1)) {
-    while (!value.startsWith(prefix)) {
-      prefix = prefix.slice(0, -1);
-    }
-  }
-  return prefix;
-}
+type SuggestionEntry = { command: string; text: string };
+type SuggestionList = { label: string; items: SuggestionEntry[] };
 
 const BOOT_STORAGE_KEY = "portfolio_booted";
 const THEME_STORAGE_KEY = "portfolio_theme";
@@ -110,7 +102,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [themeName, setThemeName] = useState("default");
-  const [suggestion, setSuggestion] = useState("");
 
   const lineId = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -118,6 +109,45 @@ export default function TerminalApp({ data }: { data: SiteData }) {
 
   const activeTheme = themes.find((theme) => theme.name === themeName) ?? themes[0];
   const cssVars = useMemo(() => themeToCssVars(activeTheme.colors), [activeTheme]);
+
+  // Live command hints. They update as the user types, so no Tab press is
+  // needed to see what is available. Each hint is clickable.
+  const suggestions = useMemo<SuggestionList>(() => {
+    if (!input.trim()) {
+      return {
+        label: "Available commands",
+        items: COMMANDS.map((command) => ({ command, text: command })),
+      };
+    }
+    const parts = input.trim().split(/\s+/);
+    const trailingSpace = /\s$/.test(input);
+    if (parts.length === 1 && !trailingSpace) {
+      const prefix = parts[0].toLowerCase();
+      const matches = COMMANDS.filter((command) => command.startsWith(prefix));
+      if (matches.length > 0) {
+        return {
+          label: "Matches",
+          items: matches.map((command) => ({ command, text: command })),
+        };
+      }
+      const near = suggestCommand(prefix);
+      return near
+        ? { label: "Did you mean", items: [{ command: near, text: near }] }
+        : { label: "", items: [] };
+    }
+    if (parts[0].toLowerCase() === "theme") {
+      const typed = trailingSpace ? "" : parts[parts.length - 1].toLowerCase();
+      const matches = themeNames.filter((theme) => theme.startsWith(typed));
+      return {
+        label: "Themes",
+        items: matches.map((theme) => ({
+          command: `theme ${theme}`,
+          text: theme,
+        })),
+      };
+    }
+    return { label: "", items: [] };
+  }, [input, themeNames]);
 
   const finishBoot = useCallback(() => {
     setBooted(true);
@@ -529,8 +559,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
     const name = nameRaw.toLowerCase();
     const argument = rest.join(" ").trim();
 
-    setSuggestion("");
-
     if (name === "clear") {
       setLines([]);
       return;
@@ -639,41 +667,12 @@ export default function TerminalApp({ data }: { data: SiteData }) {
     runCommand(value);
   }
 
-  function applyCompletion(matches: string[], current: string, prefix: string) {
-    if (matches.length === 0) {
-      setSuggestion("");
-      return;
-    }
-    if (matches.length === 1) {
-      setInput(`${prefix}${matches[0]} `);
-      setSuggestion("");
-      return;
-    }
-    const common = longestCommonPrefix(matches);
-    if (common.length > current.length) {
-      setInput(`${prefix}${common}`);
-    }
-    setSuggestion(matches.join("  "));
-  }
-
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Tab") {
       event.preventDefault();
-      const value = input;
-      if (!value.trim()) return;
-      const parts = value.trim().split(/\s+/);
-      const trailingSpace = /\s$/.test(value);
-      if (parts.length === 1 && !trailingSpace) {
-        const prefix = parts[0].toLowerCase();
-        const matches = COMMANDS.filter((command) => command.startsWith(prefix));
-        applyCompletion(matches, parts[0], "");
-        return;
-      }
-      if (parts[0].toLowerCase() === "theme") {
-        const typed = trailingSpace ? "" : parts[parts.length - 1].toLowerCase();
-        const matches = themeNames.filter((theme) => theme.startsWith(typed));
-        applyCompletion(matches, typed, "theme ");
-      }
+      if (!input.trim() || suggestions.items.length === 0) return;
+      // One Tab press completes to the best match.
+      setInput(`${suggestions.items[0].command} `);
       return;
     }
 
@@ -686,7 +685,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
           : Math.max(0, historyIndex - 1);
       setHistoryIndex(nextIndex);
       setInput(history[nextIndex]);
-      setSuggestion("");
       return;
     }
 
@@ -701,7 +699,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
         setHistoryIndex(nextIndex);
         setInput(history[nextIndex]);
       }
-      setSuggestion("");
     }
   }
 
@@ -791,7 +788,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
                   value={input}
                   onChange={(event) => {
                     setInput(event.target.value);
-                    setSuggestion("");
                   }}
                   onKeyDown={handleKeyDown}
                   autoComplete="off"
@@ -811,10 +807,30 @@ export default function TerminalApp({ data }: { data: SiteData }) {
                 />
               </div>
             </form>
-            {suggestion ? (
-              <p className="term-suggest" aria-live="polite">
-                {suggestion}
-              </p>
+            {suggestions.items.length > 0 ? (
+              <div
+                className="term-suggest"
+                role="group"
+                aria-label={suggestions.label}
+              >
+                <span className="term-suggest-label">
+                  {suggestions.label}:
+                </span>
+                {suggestions.items.map((item) => (
+                  <button
+                    key={item.command}
+                    type="button"
+                    className="term-suggest-item"
+                    onClick={() => {
+                      setInput("");
+                      runCommand(item.command);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {item.text}
+                  </button>
+                ))}
+              </div>
             ) : null}
 
             <div className="term-quick" aria-label="Quick actions">
@@ -840,7 +856,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
             </div>
 
             <p id="terminal-hint" className="term-hint">
-              Click a button or type a command.{" "}
+              Type a command, or click a hint above to run it.{" "}
               <span className="term-hint-keys">
                 <kbd>Tab</kbd> completes, <kbd>↑</kbd>/<kbd>↓</kbd> shows history.
               </span>

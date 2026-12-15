@@ -472,13 +472,37 @@ a {
 }
 
 .term-suggest {
-  margin: 0;
-  padding: 2px 20px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
   font-size: 12.5px;
-  color: var(--term-command);
-  word-spacing: 12px;
   background: color-mix(in srgb, var(--term-text) 4%, transparent);
   border-top: 1px dashed color-mix(in srgb, var(--term-text) 12%, transparent);
+}
+
+.term-suggest-label {
+  color: color-mix(in srgb, var(--term-text) 65%, transparent);
+  margin-right: 2px;
+}
+
+.term-suggest-item {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--term-command) 35%, transparent);
+  background: transparent;
+  color: var(--term-command);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.term-suggest-item:hover,
+.term-suggest-item:focus-visible {
+  background: color-mix(in srgb, var(--term-command) 16%, transparent);
+  border-color: var(--term-command);
 }
 
 .term-quick {
@@ -611,7 +635,13 @@ a {
   }
 
   .term-suggest {
-    padding: 2px 14px 6px;
+    padding: 8px 14px;
+    gap: 5px;
+  }
+
+  .term-suggest-item {
+    padding: 3px 7px;
+    font-size: 12px;
   }
 
   .term-help-row {
