@@ -1,8 +1,8 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import TerminalApp from "@/components/TerminalApp";
+import { TerminalLoading } from "@/components/Loading";
 import { getSiteData } from "@/lib/data";
-import { DEFAULT_SITE_DATA } from "@/lib/defaults";
 
 async function LiveTerminal() {
   await connection();
@@ -12,7 +12,7 @@ async function LiveTerminal() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<TerminalApp data={DEFAULT_SITE_DATA} />}>
+    <Suspense fallback={<TerminalLoading />}>
       <LiveTerminal />
     </Suspense>
   );

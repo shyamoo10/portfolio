@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640" role="img" aria-label="Placeholder profile photo">
-  <rect width="640" height="640" fill="#1a1b26"/>
-  <rect x="16" y="16" width="608" height="608" rx="24" fill="none" stroke="#7aa2f7" stroke-width="4" stroke-dasharray="16 12"/>
-  <circle cx="320" cy="250" r="96" fill="none" stroke="#bb9af7" stroke-width="10"/>
-  <path d="M150 540 C150 430 230 380 320 380 C410 380 490 430 490 540" fill="none" stroke="#bb9af7" stroke-width="10" stroke-linecap="round"/>
-  <text x="320" y="66" text-anchor="middle" font-family="monospace" font-size="30" fill="#ff9e64">[PLACEHOLDER] PHOTO</text>
-  <text x="320" y="608" text-anchor="middle" font-family="monospace" font-size="22" fill="#c0caf5">Upload your photo in /admin</text>
-</svg>
