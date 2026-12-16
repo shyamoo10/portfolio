@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-label="Placeholder architecture diagram for project one">
+  <rect width="1200" height="600" fill="#1a1b26"/>
+  <rect x="16" y="16" width="1168" height="568" rx="20" fill="none" stroke="#7aa2f7" stroke-width="3" stroke-dasharray="14 10"/>
+  <text x="600" y="74" text-anchor="middle" font-family="monospace" font-size="34" fill="#ff9e64">[PLACEHOLDER] ARCHITECTURE DIAGRAM - PROJECT ONE</text>
+  <g font-family="monospace" font-size="24" fill="#c0caf5" text-anchor="middle">
+    <rect x="70" y="220" width="220" height="120" rx="12" fill="#24283b" stroke="#bb9af7" stroke-width="3"/>
+    <text x="180" y="275">Users / Client</text>
+    <text x="180" y="310" font-size="18" fill="#ff9e64">[PLACEHOLDER]</text>
+    <rect x="490" y="220" width="220" height="120" rx="12" fill="#24283b" stroke="#7aa2f7" stroke-width="3"/>
+    <text x="600" y="275">Load Balancer</text>
+    <text x="600" y="310" font-size="18" fill="#ff9e64">[PLACEHOLDER]</text>
+    <rect x="910" y="120" width="220" height="120" rx="12" fill="#24283b" stroke="#9ece6a" stroke-width="3"/>
+    <text x="1020" y="175">Kubernetes</text>
+    <text x="1020" y="210" font-size="18" fill="#ff9e64">[PLACEHOLDER]</text>
+    <rect x="910" y="340" width="220" height="120" rx="12" fill="#24283b" stroke="#9ece6a" stroke-width="3"/>
+    <text x="1020" y="395">Database</text>
+    <text x="1020" y="430" font-size="18" fill="#ff9e64">[PLACEHOLDER]</text>
+    <line x1="290" y1="280" x2="490" y2="280" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="710" y1="280" x2="810" y2="280" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="810" y1="280" x2="810" y2="180" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="810" y1="280" x2="910" y2="280" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="810" y1="180" x2="910" y2="180" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="810" y1="280" x2="810" y2="400" stroke="#7aa2f7" stroke-width="4"/>
+    <line x1="810" y1="400" x2="910" y2="400" stroke="#7aa2f7" stroke-width="4"/>
+  </g>
+  <text x="600" y="550" text-anchor="middle" font-family="monospace" font-size="22" fill="#c0caf5">Replace this image in /admin with your own diagram (PNG, JPG, WebP or GIF, max 5 MB)</text>
+</svg>
