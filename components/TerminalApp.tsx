@@ -210,10 +210,23 @@ export default function TerminalApp({ data }: { data: SiteData }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [booted, finishBoot]);
 
-  // Keep the newest output in view.
+  // Show the start of the newest output. Long answers are read from the top.
   useEffect(() => {
     const body = bodyRef.current;
-    if (body) body.scrollTop = body.scrollHeight;
+    if (!body) return;
+    if (!booted) {
+      body.scrollTop = 0;
+      return;
+    }
+    const allLines = body.querySelectorAll<HTMLElement>(".term-line");
+    const lastLine = allLines[allLines.length - 1];
+    if (!lastLine) {
+      body.scrollTop = 0;
+      return;
+    }
+    const offset =
+      lastLine.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTop += offset - 12;
   }, [lines, booted]);
 
   const push = useCallback((node: ReactNode) => {
@@ -702,15 +715,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
     }
   }
 
-  const quickButtons: { label: string; command: string }[] = [
-    { label: "About Me", command: "about" },
-    { label: "My Projects", command: "projects" },
-    { label: "Skills", command: "skills" },
-    { label: "Experience", command: "experience" },
-    { label: "Contact", command: "contact" },
-    { label: "Help", command: "help" },
-  ];
-
   return (
     <div className="term-root" style={cssVars}>
       <main className="term-window" aria-label="Terminal portfolio of Shyam Raj">
@@ -841,28 +845,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
                 ))}
               </div>
             ) : null}
-
-            <div className="term-quick" aria-label="Quick actions">
-              {quickButtons.map((button) => (
-                <button
-                  key={button.command}
-                  type="button"
-                  className="term-btn"
-                  onClick={() => {
-                    runCommand(button.command);
-                    const isTouch =
-                      typeof window.matchMedia === "function" &&
-                      window.matchMedia("(pointer: coarse)").matches;
-                    if (!isTouch) inputRef.current?.focus();
-                  }}
-                >
-                  {button.label}
-                </button>
-              ))}
-              <Link className="term-btn term-btn-accent" href="/simple">
-                Simple View
-              </Link>
-            </div>
 
             <p id="terminal-hint" className="term-hint">
               Type a command, or click a hint above to run it.{" "}
