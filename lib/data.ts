@@ -1,5 +1,17 @@
 import { createClient } from "@supabase/supabase-js";
-import { DEFAULT_SETTINGS, DEFAULT_SITE_DATA } from "./defaults";
+import {
+  LIMITS,
+  cleanLine,
+  cleanLines,
+  cleanSingleLine,
+  cleanText,
+  isHexColor,
+  safeEmail,
+  safeImageUrl,
+  safeLinkHref,
+  safeWebUrl,
+} from "./content";
+import { DEFAULT_SETTINGS, EMPTY_SITE_DATA } from "./defaults";
 import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
@@ -20,6 +32,19 @@ import {
   type ThemeColors,
 } from "./types";
 
+const SETTINGS_COLUMNS =
+  "site_title,welcome_message,name,role,intro_text,about_text,photo_url,resume_url,email,location,availability,colors";
+const PROJECT_COLUMNS =
+  "id,title,description,tech_stack,role,results,architecture_url,github_url,live_url,sort_order";
+const SKILL_COLUMNS = "id,category,name,sort_order";
+const EXPERIENCE_COLUMNS =
+  "id,company,role,period,location,description,sort_order";
+const EDUCATION_COLUMNS =
+  "id,institution,degree,period,details,sort_order";
+const CERTIFICATE_COLUMNS =
+  "id,name,issuer,date,credential_url,sort_order";
+const CONTACT_COLUMNS = "id,kind,label,value,href,sort_order";
+
 function str(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
@@ -32,18 +57,8 @@ function num(value: unknown, fallback = 0): number {
       : fallback;
 }
 
-function strArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 function hex(value: unknown, fallback: string): string {
-  return typeof value === "string" && /^#[0-9a-fA-F]{3,8}$/.test(value.trim())
-    ? value.trim()
-    : fallback;
+  return isHexColor(value) ? value.trim() : fallback;
 }
 
 export function normalizeColors(value: unknown): ThemeColors {
@@ -63,17 +78,26 @@ export function normalizeSettings(row: unknown): SiteSettings {
   const raw =
     row && typeof row === "object" ? (row as Record<string, unknown>) : {};
   return {
-    site_title: str(raw.site_title, DEFAULT_SETTINGS.site_title),
-    welcome_message: str(raw.welcome_message, DEFAULT_SETTINGS.welcome_message),
-    name: str(raw.name, DEFAULT_SETTINGS.name),
-    role: str(raw.role, DEFAULT_SETTINGS.role),
-    intro_text: str(raw.intro_text, DEFAULT_SETTINGS.intro_text),
-    about_text: str(raw.about_text, DEFAULT_SETTINGS.about_text),
-    photo_url: str(raw.photo_url, DEFAULT_SETTINGS.photo_url),
-    resume_url: str(raw.resume_url, DEFAULT_SETTINGS.resume_url),
-    email: str(raw.email, DEFAULT_SETTINGS.email),
-    location: str(raw.location, DEFAULT_SETTINGS.location),
-    availability: str(raw.availability, DEFAULT_SETTINGS.availability),
+    site_title: cleanSingleLine(
+      str(raw.site_title, DEFAULT_SETTINGS.site_title),
+      LIMITS.siteTitle,
+    ),
+    welcome_message: cleanText(
+      str(raw.welcome_message, DEFAULT_SETTINGS.welcome_message),
+      LIMITS.welcome,
+    ),
+    name: cleanSingleLine(str(raw.name, DEFAULT_SETTINGS.name), LIMITS.name),
+    role: cleanSingleLine(str(raw.role, DEFAULT_SETTINGS.role), LIMITS.role),
+    intro_text: cleanText(
+      str(raw.intro_text, DEFAULT_SETTINGS.intro_text),
+      LIMITS.intro,
+    ),
+    about_text: cleanText(str(raw.about_text), LIMITS.about),
+    photo_url: safeImageUrl(raw.photo_url),
+    resume_url: safeWebUrl(raw.resume_url),
+    email: safeEmail(raw.email),
+    location: cleanSingleLine(raw.location, LIMITS.location),
+    availability: cleanSingleLine(raw.availability, LIMITS.availability),
     colors: normalizeColors(raw.colors),
   };
 }
@@ -87,14 +111,16 @@ function toSkillCategory(value: unknown): SkillCategory {
 function normalizeProject(row: Record<string, unknown>): Project {
   return {
     id: str(row.id),
-    title: str(row.title),
-    description: str(row.description),
-    tech_stack: strArray(row.tech_stack),
-    role: str(row.role),
-    results: strArray(row.results),
-    architecture_url: str(row.architecture_url),
-    github_url: str(row.github_url),
-    live_url: str(row.live_url),
+    title: cleanSingleLine(row.title, LIMITS.shortText),
+    description: cleanText(row.description, LIMITS.description),
+    tech_stack: cleanLines(row.tech_stack, LIMITS.maxTech).map((item) =>
+      cleanLine(item, LIMITS.shortLine),
+    ),
+    role: cleanSingleLine(row.role, LIMITS.role),
+    results: cleanLines(row.results),
+    architecture_url: safeImageUrl(row.architecture_url),
+    github_url: safeWebUrl(row.github_url),
+    live_url: safeWebUrl(row.live_url),
     sort_order: num(row.sort_order),
   };
 }
@@ -103,7 +129,7 @@ function normalizeSkill(row: Record<string, unknown>): Skill {
   return {
     id: str(row.id),
     category: toSkillCategory(row.category),
-    name: str(row.name),
+    name: cleanSingleLine(row.name, LIMITS.shortLine),
     sort_order: num(row.sort_order),
   };
 }
@@ -111,11 +137,11 @@ function normalizeSkill(row: Record<string, unknown>): Skill {
 function normalizeExperience(row: Record<string, unknown>): Experience {
   return {
     id: str(row.id),
-    company: str(row.company),
-    role: str(row.role),
-    period: str(row.period),
-    location: str(row.location),
-    description: strArray(row.description),
+    company: cleanSingleLine(row.company, LIMITS.shortText),
+    role: cleanSingleLine(row.role, LIMITS.role),
+    period: cleanSingleLine(row.period, LIMITS.period),
+    location: cleanSingleLine(row.location, LIMITS.location),
+    description: cleanLines(row.description),
     sort_order: num(row.sort_order),
   };
 }
@@ -123,10 +149,10 @@ function normalizeExperience(row: Record<string, unknown>): Experience {
 function normalizeEducation(row: Record<string, unknown>): Education {
   return {
     id: str(row.id),
-    institution: str(row.institution),
-    degree: str(row.degree),
-    period: str(row.period),
-    details: str(row.details),
+    institution: cleanSingleLine(row.institution, LIMITS.shortText),
+    degree: cleanSingleLine(row.degree, LIMITS.shortText),
+    period: cleanSingleLine(row.period, LIMITS.period),
+    details: cleanText(row.details, LIMITS.details),
     sort_order: num(row.sort_order),
   };
 }
@@ -134,10 +160,10 @@ function normalizeEducation(row: Record<string, unknown>): Education {
 function normalizeCertificate(row: Record<string, unknown>): Certificate {
   return {
     id: str(row.id),
-    name: str(row.name),
-    issuer: str(row.issuer),
-    date: str(row.date),
-    credential_url: str(row.credential_url),
+    name: cleanSingleLine(row.name, LIMITS.shortText),
+    issuer: cleanSingleLine(row.issuer, LIMITS.shortText),
+    date: cleanSingleLine(row.date, LIMITS.period),
+    credential_url: safeWebUrl(row.credential_url),
     sort_order: num(row.sort_order),
   };
 }
@@ -146,9 +172,9 @@ function normalizeContact(row: Record<string, unknown>): ContactLink {
   return {
     id: str(row.id),
     kind: row.kind === "social" ? "social" : "contact",
-    label: str(row.label),
-    value: str(row.value),
-    href: str(row.href),
+    label: cleanSingleLine(row.label, LIMITS.label),
+    value: cleanSingleLine(row.value, LIMITS.value),
+    href: safeLinkHref(row.href),
     sort_order: num(row.sort_order),
   };
 }
@@ -158,12 +184,12 @@ function byOrder<T extends { sort_order: number }>(items: T[]): T[] {
 }
 
 /**
- * Loads all public content. Runs only on the server.
- * Falls back to clearly marked placeholder content when Supabase is not set up
- * or a table is empty, so the site never breaks.
+ * Loads public content with explicit column lists. Runs only on the server.
+ * When Supabase is not set up or a query fails, the site shows neutral empty
+ * sections. Raw database errors stay in the server log.
  */
 export async function getSiteData(): Promise<SiteData> {
-  if (!isSupabaseConfigured) return DEFAULT_SITE_DATA;
+  if (!isSupabaseConfigured) return EMPTY_SITE_DATA;
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -178,17 +204,41 @@ export async function getSiteData(): Promise<SiteData> {
     certificatesRes,
     contactsRes,
   ] = await Promise.all([
-    supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
-    supabase.from("projects").select("*").order("sort_order", { ascending: true }),
-    supabase.from("skills").select("*").order("sort_order", { ascending: true }),
-    supabase.from("experience").select("*").order("sort_order", { ascending: true }),
-    supabase.from("education").select("*").order("sort_order", { ascending: true }),
-    supabase.from("certificates").select("*").order("sort_order", { ascending: true }),
-    supabase.from("contacts").select("*").order("sort_order", { ascending: true }),
+    supabase
+      .from("site_settings")
+      .select(SETTINGS_COLUMNS)
+      .eq("id", 1)
+      .maybeSingle(),
+    supabase
+      .from("projects")
+      .select(PROJECT_COLUMNS)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("skills")
+      .select(SKILL_COLUMNS)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("experience")
+      .select(EXPERIENCE_COLUMNS)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("education")
+      .select(EDUCATION_COLUMNS)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("certificates")
+      .select(CERTIFICATE_COLUMNS)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("contacts")
+      .select(CONTACT_COLUMNS)
+      .order("sort_order", { ascending: true }),
   ]);
 
   const logError = (name: string, error: { message: string } | null) => {
-    if (error) console.error(`[data] Could not load ${name}: ${error.message}`);
+    if (error) {
+      console.error(`[data] Could not load ${name}`);
+    }
   };
   logError("site_settings", settingsRes.error);
   logError("projects", projectsRes.error);
@@ -203,23 +253,45 @@ export async function getSiteData(): Promise<SiteData> {
     : DEFAULT_SETTINGS;
 
   const projects = Array.isArray(projectsRes.data)
-    ? byOrder(projectsRes.data.map((row) => normalizeProject(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.projects;
+    ? byOrder(
+        projectsRes.data.map((row) =>
+          normalizeProject(row as Record<string, unknown>),
+        ),
+      )
+    : [];
   const skills = Array.isArray(skillsRes.data)
-    ? byOrder(skillsRes.data.map((row) => normalizeSkill(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.skills;
+    ? byOrder(
+        skillsRes.data.map((row) => normalizeSkill(row as Record<string, unknown>)),
+      )
+    : [];
   const experience = Array.isArray(experienceRes.data)
-    ? byOrder(experienceRes.data.map((row) => normalizeExperience(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.experience;
+    ? byOrder(
+        experienceRes.data.map((row) =>
+          normalizeExperience(row as Record<string, unknown>),
+        ),
+      )
+    : [];
   const education = Array.isArray(educationRes.data)
-    ? byOrder(educationRes.data.map((row) => normalizeEducation(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.education;
+    ? byOrder(
+        educationRes.data.map((row) =>
+          normalizeEducation(row as Record<string, unknown>),
+        ),
+      )
+    : [];
   const certificates = Array.isArray(certificatesRes.data)
-    ? byOrder(certificatesRes.data.map((row) => normalizeCertificate(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.certificates;
+    ? byOrder(
+        certificatesRes.data.map((row) =>
+          normalizeCertificate(row as Record<string, unknown>),
+        ),
+      )
+    : [];
   const contacts = Array.isArray(contactsRes.data)
-    ? byOrder(contactsRes.data.map((row) => normalizeContact(row as Record<string, unknown>)))
-    : DEFAULT_SITE_DATA.contacts;
+    ? byOrder(
+        contactsRes.data.map((row) =>
+          normalizeContact(row as Record<string, unknown>),
+        ),
+      )
+    : [];
 
   return {
     settings,

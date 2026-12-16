@@ -1,0 +1,185 @@
+/* Additions for images, skeletons, planned badge and skip link.
+   This file loads after globals.css and overrides the old heading marker. */
+
+.simple-h2::before {
+  content: none;
+}
+
+.site-img {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex: none;
+  color: var(--term-heading);
+  font-family: var(--mono);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  background: color-mix(in srgb, var(--term-text) 8%, transparent);
+}
+
+.site-img-el {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.site-img[data-loaded="true"] .site-img-el {
+  opacity: 1;
+}
+
+.site-img-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--term-text) 6%, transparent) 30%,
+    color-mix(in srgb, var(--term-heading) 16%, transparent) 50%,
+    color-mix(in srgb, var(--term-text) 6%, transparent) 70%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.term-photo-wrap {
+  width: 140px;
+  height: 100px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--term-heading) 50%, transparent);
+  background: color-mix(in srgb, var(--term-text) 6%, transparent);
+}
+
+.term-diagram-wrap {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--term-text) 20%, transparent);
+  background: color-mix(in srgb, var(--term-text) 6%, transparent);
+  transition: border-color 0.2s ease;
+}
+
+.term-diagram-link:hover .term-diagram-wrap {
+  border-color: var(--term-highlight);
+}
+
+.term-badge,
+.simple-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 600;
+  vertical-align: middle;
+  color: var(--term-bg);
+  background: var(--term-highlight);
+}
+
+.simple-photo-wrap {
+  width: 220px;
+  height: 240px;
+  border-radius: 16px;
+  border: 2px solid color-mix(in srgb, var(--term-heading) 55%, transparent);
+  background: color-mix(in srgb, var(--term-text) 6%, transparent);
+  font-size: 1.8rem;
+}
+
+.simple-diagram-wrap {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--term-text) 20%, transparent);
+  background: color-mix(in srgb, var(--term-text) 6%, transparent);
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--term-highlight);
+  color: var(--term-bg);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-line,
+.skeleton-card {
+  border-radius: 8px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--term-text) 6%, transparent) 30%,
+    color-mix(in srgb, var(--term-heading) 16%, transparent) 50%,
+    color-mix(in srgb, var(--term-text) 6%, transparent) 70%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-line {
+  height: 14px;
+  margin: 10px 0;
+}
+
+.skeleton-line-lg {
+  width: 78%;
+}
+
+.skeleton-line-md {
+  width: 56%;
+}
+
+.skeleton-line-sm {
+  width: 34%;
+}
+
+.skeleton-card {
+  height: 150px;
+  margin-top: 14px;
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .simple-photo-wrap {
+    width: 180px;
+    height: 200px;
+  }
+}

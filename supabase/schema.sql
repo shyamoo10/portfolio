@@ -1,28 +1,25 @@
 -- =============================================================================
 -- Portfolio of Shyam Raj - Supabase schema
--- Run this whole file once in Supabase: SQL Editor -> New query -> Run.
--- Safe to run again: tables use "if not exists" and seed rows use fixed ids.
+-- Run this whole file in Supabase: SQL Editor -> New query -> Run.
+-- Safe to run again on an existing database.
+--
+-- Order for a fresh setup:
+--   1. Run this file.
+--   2. Create your admin user in Authentication -> Users.
+--   3. Add that user's UUID to public.admins (see the end of this file).
+--
+-- The admin check does NOT use an email address. It checks the user UUID in
+-- the private public.admins table. Do not put personal emails in this file.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- 1. Admin check
--- Only this email can insert, update or delete content and upload files.
--- Keep in sync with NEXT_PUBLIC_ADMIN_EMAIL (default: rajshyam151@gmail.com).
+-- 1. Tables
 -- -----------------------------------------------------------------------------
-create or replace function public.is_admin()
-returns boolean
-language sql
-stable
-set search_path = ''
-as $$
-  select coalesce(auth.jwt() ->> 'email', '') = 'rajshyam151@gmail.com';
-$$;
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
 
-grant execute on function public.is_admin() to anon, authenticated;
-
--- -----------------------------------------------------------------------------
--- 2. Tables
--- -----------------------------------------------------------------------------
 create table if not exists public.site_settings (
   id int primary key default 1 check (id = 1),
   site_title text not null default '',
@@ -106,9 +103,120 @@ create table if not exists public.contacts (
 );
 
 -- -----------------------------------------------------------------------------
--- 3. Row level security
--- Visitors (anon) can only read. Only the admin email can write.
+-- 2. Admin check (UUID based, no email)
 -- -----------------------------------------------------------------------------
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.admins a where a.user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.is_admin() from public;
+grant execute on function public.is_admin() to anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 3. Value limits and safe link rules
+-- -----------------------------------------------------------------------------
+alter table public.site_settings drop constraint if exists site_settings_lengths_chk;
+alter table public.site_settings add constraint site_settings_lengths_chk check (
+  char_length(site_title) <= 120
+  and char_length(welcome_message) <= 300
+  and char_length(name) <= 80
+  and char_length(role) <= 100
+  and char_length(intro_text) <= 300
+  and char_length(about_text) <= 6000
+  and char_length(location) <= 120
+  and char_length(availability) <= 160
+  and char_length(email) <= 254
+  and (email = '' or email ~* '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$')
+  and char_length(photo_url) <= 1000
+  and (photo_url = '' or photo_url ~* '^(https?://|/)[^[:space:]]+$')
+  and char_length(resume_url) <= 1000
+  and (resume_url = '' or resume_url ~* '^https?://[^[:space:]]+$')
+);
+
+alter table public.projects drop constraint if exists projects_limits_chk;
+alter table public.projects add constraint projects_limits_chk check (
+  char_length(title) <= 160
+  and char_length(description) <= 4000
+  and char_length(role) <= 100
+  and coalesce(array_length(tech_stack, 1), 0) <= 30
+  and coalesce(array_length(results, 1), 0) <= 40
+  and char_length(architecture_url) <= 1000
+  and (architecture_url = '' or architecture_url ~* '^(https?://|/)[^[:space:]]+$')
+  and char_length(github_url) <= 1000
+  and (github_url = '' or github_url ~* '^https?://[^[:space:]]+$')
+  and char_length(live_url) <= 1000
+  and (live_url = '' or live_url ~* '^https?://[^[:space:]]+$')
+);
+
+alter table public.skills drop constraint if exists skills_lengths_chk;
+alter table public.skills add constraint skills_lengths_chk check (
+  char_length(name) <= 160
+);
+
+alter table public.experience drop constraint if exists experience_lengths_chk;
+alter table public.experience add constraint experience_lengths_chk check (
+  char_length(company) <= 160
+  and char_length(role) <= 100
+  and char_length(period) <= 100
+  and char_length(location) <= 120
+  and coalesce(array_length(description, 1), 0) <= 40
+);
+
+alter table public.education drop constraint if exists education_lengths_chk;
+alter table public.education add constraint education_lengths_chk check (
+  char_length(institution) <= 160
+  and char_length(degree) <= 160
+  and char_length(period) <= 100
+  and char_length(details) <= 2000
+);
+
+alter table public.certificates drop constraint if exists certificates_limits_chk;
+alter table public.certificates add constraint certificates_limits_chk check (
+  char_length(name) <= 160
+  and char_length(issuer) <= 160
+  and char_length(date) <= 100
+  and char_length(credential_url) <= 1000
+  and (credential_url = '' or credential_url ~* '^https?://[^[:space:]]+$')
+);
+
+alter table public.contacts drop constraint if exists contacts_limits_chk;
+alter table public.contacts add constraint contacts_limits_chk check (
+  char_length(label) <= 80
+  and char_length(value) <= 300
+  and char_length(href) <= 1000
+  and (href = '' or href ~* '^(https?://|mailto:|tel:)[^[:space:]]*$')
+);
+
+-- -----------------------------------------------------------------------------
+-- 4. Grants and row level security
+-- Visitors (anon) can only read the public content tables.
+-- Signed-in users can write only when public.is_admin() is true.
+-- The admins table is private.
+-- -----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+
+revoke all on table public.admins from anon, authenticated;
+grant select on table public.admins to authenticated;
+
+revoke all on table public.site_settings, public.projects, public.skills,
+  public.experience, public.education, public.certificates, public.contacts
+  from anon;
+grant select on table public.site_settings, public.projects, public.skills,
+  public.experience, public.education, public.certificates, public.contacts
+  to anon, authenticated;
+grant insert, update, delete on table public.site_settings, public.projects,
+  public.skills, public.experience, public.education, public.certificates,
+  public.contacts to authenticated;
+
+alter table public.admins enable row level security;
 alter table public.site_settings enable row level security;
 alter table public.projects enable row level security;
 alter table public.skills enable row level security;
@@ -117,10 +225,15 @@ alter table public.education enable row level security;
 alter table public.certificates enable row level security;
 alter table public.contacts enable row level security;
 
+-- admins: a signed-in user can read only their own row (needed for server checks).
+drop policy if exists "admins read own row" on public.admins;
+create policy "admins read own row" on public.admins
+  for select to authenticated using (user_id = auth.uid());
+
 -- site_settings
 drop policy if exists "site_settings public read" on public.site_settings;
 create policy "site_settings public read" on public.site_settings
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "site_settings admin insert" on public.site_settings;
 create policy "site_settings admin insert" on public.site_settings
   for insert to authenticated with check (public.is_admin());
@@ -134,7 +247,7 @@ create policy "site_settings admin delete" on public.site_settings
 -- projects
 drop policy if exists "projects public read" on public.projects;
 create policy "projects public read" on public.projects
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "projects admin insert" on public.projects;
 create policy "projects admin insert" on public.projects
   for insert to authenticated with check (public.is_admin());
@@ -148,7 +261,7 @@ create policy "projects admin delete" on public.projects
 -- skills
 drop policy if exists "skills public read" on public.skills;
 create policy "skills public read" on public.skills
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "skills admin insert" on public.skills;
 create policy "skills admin insert" on public.skills
   for insert to authenticated with check (public.is_admin());
@@ -162,7 +275,7 @@ create policy "skills admin delete" on public.skills
 -- experience
 drop policy if exists "experience public read" on public.experience;
 create policy "experience public read" on public.experience
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "experience admin insert" on public.experience;
 create policy "experience admin insert" on public.experience
   for insert to authenticated with check (public.is_admin());
@@ -176,7 +289,7 @@ create policy "experience admin delete" on public.experience
 -- education
 drop policy if exists "education public read" on public.education;
 create policy "education public read" on public.education
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "education admin insert" on public.education;
 create policy "education admin insert" on public.education
   for insert to authenticated with check (public.is_admin());
@@ -190,7 +303,7 @@ create policy "education admin delete" on public.education
 -- certificates
 drop policy if exists "certificates public read" on public.certificates;
 create policy "certificates public read" on public.certificates
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "certificates admin insert" on public.certificates;
 create policy "certificates admin insert" on public.certificates
   for insert to authenticated with check (public.is_admin());
@@ -204,7 +317,7 @@ create policy "certificates admin delete" on public.certificates
 -- contacts
 drop policy if exists "contacts public read" on public.contacts;
 create policy "contacts public read" on public.contacts
-  for select using (true);
+  for select to anon, authenticated using (true);
 drop policy if exists "contacts admin insert" on public.contacts;
 create policy "contacts admin insert" on public.contacts
   for insert to authenticated with check (public.is_admin());
@@ -216,8 +329,10 @@ create policy "contacts admin delete" on public.contacts
   for delete to authenticated using (public.is_admin());
 
 -- -----------------------------------------------------------------------------
--- 4. Storage buckets and file limits
--- Public buckets for reading. Only the admin can upload, replace or delete.
+-- 5. Storage buckets and file rules
+-- Public buckets serve files by direct URL. There is NO public list policy, so
+-- visitors cannot list files with the public key. Only admins can read, upload,
+-- replace or delete through the storage API.
 -- Images: PNG, JPG, WebP, GIF up to 5 MB. Resume: PDF up to 10 MB.
 -- -----------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -232,8 +347,13 @@ on conflict (id) do update set
   allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "portfolio files public read" on storage.objects;
-create policy "portfolio files public read" on storage.objects
-  for select using (bucket_id in ('portfolio-images', 'portfolio-documents'));
+drop policy if exists "portfolio files admin read" on storage.objects;
+create policy "portfolio files admin read" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id in ('portfolio-images', 'portfolio-documents')
+    and public.is_admin()
+  );
 
 drop policy if exists "portfolio files admin upload" on storage.objects;
 create policy "portfolio files admin upload" on storage.objects
@@ -264,8 +384,7 @@ create policy "portfolio files admin delete" on storage.objects
   );
 
 -- -----------------------------------------------------------------------------
--- 5. Placeholder content. Every item is marked [PLACEHOLDER].
--- Replace it in the admin panel at /admin. Delete this section if you like.
+-- 6. Neutral seed row (no personal details). Safe on an existing database.
 -- -----------------------------------------------------------------------------
 insert into public.site_settings
   (id, site_title, welcome_message, name, role, intro_text, about_text,
@@ -277,103 +396,31 @@ values
    'Shyam Raj',
    'DevOps & Backend Engineer',
    'I build reliable backends and automate how they ship.',
-   '[PLACEHOLDER] Write your short bio here. Add your background, what you focus on, and the kind of role you want.
-
-[PLACEHOLDER] Add a second paragraph about how you work, or a highlight you want visitors to know.',
-   '/placeholders/photo.svg',
-   '/placeholders/resume-placeholder.pdf',
-   'rajshyam151@gmail.com',
-   '[PLACEHOLDER] Your City, Country',
-   '[PLACEHOLDER] Open to DevOps & Backend roles')
-on conflict (id) do nothing;
-
-insert into public.projects
-  (id, title, description, tech_stack, role, results, architecture_url, github_url, live_url, sort_order)
-values
-  ('11111111-1111-4111-8111-111111111111',
-   '[PLACEHOLDER] Project One - Container Platform',
-   '[PLACEHOLDER] Describe the problem, what you built, and who uses it. Keep it to two or three short sentences.',
-   array['[PLACEHOLDER] Kubernetes', '[PLACEHOLDER] Docker', '[PLACEHOLDER] Terraform', '[PLACEHOLDER] AWS'],
-   '[PLACEHOLDER] Your role (for example: Platform Engineer)',
-   array['[PLACEHOLDER] Result one with a number (for example: cut deploy time by 40%)', '[PLACEHOLDER] Result two (for example: reduced cloud cost by 20%)'],
-   '/placeholders/architecture-1.svg',
-   'https://github.com/shyamoo10',
    '',
-   1),
-  ('22222222-2222-4222-8222-222222222222',
-   '[PLACEHOLDER] Project Two - CI/CD Pipeline',
-   '[PLACEHOLDER] Describe the problem, what you built, and who uses it. Keep it to two or three short sentences.',
-   array['[PLACEHOLDER] GitHub Actions', '[PLACEHOLDER] Docker', '[PLACEHOLDER] PostgreSQL'],
-   '[PLACEHOLDER] Your role (for example: DevOps Engineer)',
-   array['[PLACEHOLDER] Result one with a number', '[PLACEHOLDER] Result two'],
-   '/placeholders/architecture-2.svg',
-   'https://github.com/shyamoo10',
    '',
-   2),
-  ('33333333-3333-4333-8333-333333333333',
-   '[PLACEHOLDER] Project Three - Backend Service',
-   '[PLACEHOLDER] Describe the problem, what you built, and who uses it. Keep it to two or three short sentences.',
-   array['[PLACEHOLDER] Go', '[PLACEHOLDER] PostgreSQL', '[PLACEHOLDER] Redis', '[PLACEHOLDER] Prometheus'],
-   '[PLACEHOLDER] Your role (for example: Backend Engineer)',
-   array['[PLACEHOLDER] Result one with a number', '[PLACEHOLDER] Result two'],
-   '/placeholders/architecture-3.svg',
-   'https://github.com/shyamoo10',
    '',
-   3)
-on conflict (id) do nothing;
-
-insert into public.skills (id, category, name, sort_order) values
-  ('10000000-0000-4000-8000-000000000001', 'Backend', '[PLACEHOLDER] Python', 1),
-  ('10000000-0000-4000-8000-000000000002', 'Backend', '[PLACEHOLDER] Go', 2),
-  ('10000000-0000-4000-8000-000000000003', 'Backend', '[PLACEHOLDER] REST APIs', 3),
-  ('10000000-0000-4000-8000-000000000004', 'Cloud', '[PLACEHOLDER] AWS', 1),
-  ('10000000-0000-4000-8000-000000000005', 'Cloud', '[PLACEHOLDER] Terraform', 2),
-  ('10000000-0000-4000-8000-000000000006', 'Cloud', '[PLACEHOLDER] Linux', 3),
-  ('10000000-0000-4000-8000-000000000007', 'CI/CD', '[PLACEHOLDER] GitHub Actions', 1),
-  ('10000000-0000-4000-8000-000000000008', 'CI/CD', '[PLACEHOLDER] Jenkins', 2),
-  ('10000000-0000-4000-8000-000000000009', 'CI/CD', '[PLACEHOLDER] GitLab CI', 3),
-  ('10000000-0000-4000-8000-000000000010', 'Containers', '[PLACEHOLDER] Docker', 1),
-  ('10000000-0000-4000-8000-000000000011', 'Containers', '[PLACEHOLDER] Kubernetes', 2),
-  ('10000000-0000-4000-8000-000000000012', 'Containers', '[PLACEHOLDER] Helm', 3),
-  ('10000000-0000-4000-8000-000000000013', 'Databases', '[PLACEHOLDER] PostgreSQL', 1),
-  ('10000000-0000-4000-8000-000000000014', 'Databases', '[PLACEHOLDER] Redis', 2),
-  ('10000000-0000-4000-8000-000000000015', 'Databases', '[PLACEHOLDER] MongoDB', 3),
-  ('10000000-0000-4000-8000-000000000016', 'Monitoring', '[PLACEHOLDER] Prometheus', 1),
-  ('10000000-0000-4000-8000-000000000017', 'Monitoring', '[PLACEHOLDER] Grafana', 2),
-  ('10000000-0000-4000-8000-000000000018', 'Monitoring', '[PLACEHOLDER] ELK Stack', 3)
-on conflict (id) do nothing;
-
-insert into public.experience (id, company, role, period, location, description, sort_order) values
-  ('20000000-0000-4000-8000-000000000001',
-   '[PLACEHOLDER] Company Name',
-   '[PLACEHOLDER] Job Title',
-   '[PLACEHOLDER] Month Year - Present',
-   '[PLACEHOLDER] City, Country',
-   array['[PLACEHOLDER] Describe one responsibility or achievement.', '[PLACEHOLDER] Describe another responsibility or achievement.'],
-   1)
-on conflict (id) do nothing;
-
-insert into public.education (id, institution, degree, period, details, sort_order) values
-  ('30000000-0000-4000-8000-000000000001',
-   '[PLACEHOLDER] University or College Name',
-   '[PLACEHOLDER] Degree (for example: B.Tech in Computer Science)',
-   '[PLACEHOLDER] Year - Year',
-   '[PLACEHOLDER] Add coursework, projects or your grade if you want.',
-   1)
-on conflict (id) do nothing;
-
-insert into public.certificates (id, name, issuer, date, credential_url, sort_order) values
-  ('40000000-0000-4000-8000-000000000001',
-   '[PLACEHOLDER] Certificate Name',
-   '[PLACEHOLDER] Issuing Organization',
-   '[PLACEHOLDER] Year',
    '',
-   1)
+   '',
+   '')
 on conflict (id) do nothing;
 
-insert into public.contacts (id, kind, label, value, href, sort_order) values
-  ('50000000-0000-4000-8000-000000000001', 'contact', 'Email', 'rajshyam151@gmail.com', 'mailto:rajshyam151@gmail.com', 1),
-  ('50000000-0000-4000-8000-000000000002', 'contact', 'Location', '[PLACEHOLDER] Your City, Country', '', 2),
-  ('50000000-0000-4000-8000-000000000003', 'social', 'GitHub', 'github.com/shyamoo10', 'https://github.com/shyamoo10', 1),
-  ('50000000-0000-4000-8000-000000000004', 'social', 'LinkedIn', '[PLACEHOLDER] linkedin.com/in/your-handle', '', 2)
-on conflict (id) do nothing;
+-- -----------------------------------------------------------------------------
+-- 7. Give your admin account access
+-- Create the user first in Supabase: Authentication -> Users -> Add user.
+-- Use a private email and a strong password (12+ characters).
+-- Then run ONE of these in the SQL Editor:
+--
+--   -- A) by user UUID (best):
+--   insert into public.admins (user_id)
+--   values ('00000000-0000-0000-0000-000000000000')
+--   on conflict (user_id) do nothing;
+--
+--   -- B) by the email you just created (run only in the SQL Editor; do not
+--   -- save the email in this file):
+--   insert into public.admins (user_id)
+--   select id from auth.users where email = 'your-admin-login@example.com'
+--   on conflict (user_id) do nothing;
+--
+-- Check it:  select * from public.admins;
+-- Remove access:  delete from public.admins where user_id = '...';
+-- -----------------------------------------------------------------------------

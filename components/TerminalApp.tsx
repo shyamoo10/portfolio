@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import Link from "next/link";
@@ -12,6 +11,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import SiteImage from "@/components/SiteImage";
+import { isPlannedTitle, splitParagraphs } from "@/lib/content";
 import { buildThemes, themeToCssVars } from "@/lib/themes";
 import { SKILL_CATEGORIES, type SiteData } from "@/lib/types";
 
@@ -46,7 +47,7 @@ function safeHref(href: string): string {
 
 function externalProps(href: string) {
   return /^https?:\/\//i.test(href)
-    ? { target: "_blank", rel: "noreferrer noopener" }
+    ? { target: "_blank", rel: "noopener noreferrer" }
     : {};
 }
 
@@ -89,6 +90,15 @@ type SuggestionList = { label: string; items: SuggestionEntry[] };
 
 const BOOT_STORAGE_KEY = "portfolio_booted";
 const THEME_STORAGE_KEY = "portfolio_theme";
+
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
 
 export default function TerminalApp({ data }: { data: SiteData }) {
   const { settings } = data;
@@ -259,121 +269,157 @@ export default function TerminalApp({ data }: { data: SiteData }) {
     </div>
   );
 
-  const renderAbout = (): ReactNode => (
-    <div className="term-stack">
-      <div className="term-about-head">
-        {settings.photo_url ? (
-          <img
-            className="term-photo"
-            src={settings.photo_url}
-            alt={`Photo of ${settings.name}`}
-          />
-        ) : null}
-        <div>
-          <p className="c-heading term-strong">
-            {settings.name} | {settings.role}
-          </p>
-          {settings.location ? <p className="c-dim">{settings.location}</p> : null}
-          {settings.availability ? (
-            <p className="c-highlight">{settings.availability}</p>
+  const renderAbout = (): ReactNode => {
+    const paragraphs = splitParagraphs(settings.about_text);
+    return (
+      <div className="term-stack">
+        <div className="term-about-head">
+          {settings.photo_url ? (
+            <SiteImage
+              src={settings.photo_url}
+              alt={`Photo of ${settings.name}`}
+              className="term-photo-wrap"
+              width={280}
+              height={200}
+              sizes="140px"
+              initials={initialsOf(settings.name)}
+            />
           ) : null}
+          <div>
+            <p className="c-heading term-strong">
+              {settings.name} | {settings.role}
+            </p>
+            {settings.location ? <p className="c-dim">{settings.location}</p> : null}
+            {settings.availability ? (
+              <p className="c-highlight">{settings.availability}</p>
+            ) : null}
+          </div>
         </div>
+        {paragraphs.length > 0 ? (
+          paragraphs.map((paragraph, index) => (
+            <p key={index} className="term-paragraph">
+              {paragraph}
+            </p>
+          ))
+        ) : (
+          <p className="c-dim">Coming soon.</p>
+        )}
+        <p>
+          <span className="c-dim">Next: </span>
+          type{" "}
+          <button type="button" className="term-inline-cmd" onClick={() => runCommand("projects")}>
+            projects
+          </button>{" "}
+          or{" "}
+          <button type="button" className="term-inline-cmd" onClick={() => runCommand("contact")}>
+            contact
+          </button>
+          .
+        </p>
       </div>
-      {settings.about_text
-        .split(/\n{2,}/)
-        .filter((paragraph) => paragraph.trim())
-        .map((paragraph, index) => (
-          <p key={index} className="term-paragraph">
-            {paragraph}
-          </p>
-        ))}
-      <p>
-        <span className="c-dim">Next: </span>
-        type <button type="button" className="term-inline-cmd" onClick={() => runCommand("projects")}>projects</button>{" "}
-        or <button type="button" className="term-inline-cmd" onClick={() => runCommand("contact")}>contact</button>.
-      </p>
-    </div>
-  );
+    );
+  };
 
   const renderProjects = (): ReactNode => (
     <div className="term-stack">
       {data.projects.length === 0 ? (
-        <p className="c-dim">No projects added yet.</p>
+        <p className="c-dim">Coming soon.</p>
       ) : null}
-      {data.projects.map((project, index) => (
-        <article key={project.id} className="term-project">
-          <p className="term-project-title">
-            <span className="c-highlight">[{index + 1}]</span>{" "}
-            <span className="c-heading term-strong">{project.title}</span>
-          </p>
-          {project.description ? (
-            <p className="term-paragraph">{project.description}</p>
-          ) : null}
-          {project.role ? (
-            <p>
-              <span className="c-dim">Role: </span>
-              {project.role}
+      {data.projects.map((project, index) => {
+        const planned = isPlannedTitle(project.title);
+        const diagramHref = safeHref(project.architecture_url);
+        return (
+          <article key={project.id} className="term-project">
+            <p className="term-project-title">
+              <span className="c-highlight">[{index + 1}]</span>{" "}
+              <span className="c-heading term-strong">{project.title}</span>
+              {planned ? <span className="term-badge">Planned</span> : null}
             </p>
-          ) : null}
-          {project.tech_stack.length > 0 ? (
-            <div className="term-tags">
-              <span className="c-dim">Stack: </span>
-              {project.tech_stack.map((tech) => (
-                <span key={tech} className="term-tag c-command">
-                  {tech}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {project.results.length > 0 ? (
-            <div>
-              <p className="c-dim">Results:</p>
-              <ul className="term-bullets">
-                {project.results.map((result) => (
-                  <li key={result}>{result}</li>
+            {project.description ? (
+              <p className="term-paragraph">{project.description}</p>
+            ) : null}
+            {project.role ? (
+              <p>
+                <span className="c-dim">Role: </span>
+                {project.role}
+              </p>
+            ) : null}
+            {project.tech_stack.length > 0 ? (
+              <div className="term-tags">
+                <span className="c-dim">Stack: </span>
+                {project.tech_stack.map((tech) => (
+                  <span key={tech} className="term-tag c-command">
+                    {tech}
+                  </span>
                 ))}
-              </ul>
-            </div>
-          ) : null}
-          {project.architecture_url ? (
-            <a
-              className="term-diagram-link"
-              href={project.architecture_url}
-              target="_blank"
-              rel="noreferrer noopener"
-              title="Open the architecture diagram in a new tab"
-            >
-              <img
-                className="term-diagram"
-                src={project.architecture_url}
-                alt={`Architecture diagram for ${project.title}`}
-              />
-            </a>
-          ) : null}
-          {project.github_url || project.live_url ? (
-            <p className="term-links">
-              {project.github_url ? (
+              </div>
+            ) : null}
+            {!planned && project.results.length > 0 ? (
+              <div>
+                <p className="c-dim">Results:</p>
+                <ul className="term-bullets">
+                  {project.results.map((result) => (
+                    <li key={result}>{result}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {project.architecture_url ? (
+              project.architecture_url && diagramHref ? (
                 <a
-                  className="term-link"
-                  href={project.github_url}
-                  {...externalProps(project.github_url)}
+                  className="term-diagram-link"
+                  href={diagramHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open the architecture diagram in a new tab"
                 >
-                  GitHub repo
+                  <SiteImage
+                    src={project.architecture_url}
+                    alt={`Architecture diagram for ${project.title}`}
+                    className="term-diagram-wrap"
+                    width={1200}
+                    height={675}
+                    sizes="(max-width: 720px) 90vw, 640px"
+                    initials="Diagram"
+                  />
                 </a>
-              ) : null}
-              {project.live_url ? (
-                <a
-                  className="term-link"
-                  href={project.live_url}
-                  {...externalProps(project.live_url)}
-                >
-                  Live demo
-                </a>
-              ) : null}
-            </p>
-          ) : null}
-        </article>
-      ))}
+              ) : (
+                <SiteImage
+                  src={project.architecture_url}
+                  alt={`Architecture diagram for ${project.title}`}
+                  className="term-diagram-wrap"
+                  width={1200}
+                  height={675}
+                  sizes="(max-width: 720px) 90vw, 640px"
+                  initials="Diagram"
+                />
+              )
+            ) : null}
+            {project.github_url || (!planned && project.live_url) ? (
+              <p className="term-links">
+                {project.github_url ? (
+                  <a
+                    className="term-link"
+                    href={project.github_url}
+                    {...externalProps(project.github_url)}
+                  >
+                    GitHub repo
+                  </a>
+                ) : null}
+                {!planned && project.live_url ? (
+                  <a
+                    className="term-link"
+                    href={project.live_url}
+                    {...externalProps(project.live_url)}
+                  >
+                    Live demo
+                  </a>
+                ) : null}
+              </p>
+            ) : null}
+          </article>
+        );
+      })}
       <p className="c-dim">
         Prefer a normal page? Open the{" "}
         <Link className="term-link" href="/simple#projects">
@@ -392,7 +438,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
           <div key={category} className="term-skill-group">
             <p className="c-heading term-strong">{category}</p>
             {items.length === 0 ? (
-              <p className="c-dim">No skills added yet.</p>
+              <p className="c-dim">Coming soon.</p>
             ) : (
               <div className="term-tags">
                 {items.map((skill) => (
@@ -411,7 +457,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
   const renderExperience = (): ReactNode => (
     <div className="term-stack">
       {data.experience.length === 0 ? (
-        <p className="c-dim">No experience added yet.</p>
+        <p className="c-dim">Coming soon.</p>
       ) : null}
       {data.experience.map((job) => (
         <article key={job.id} className="term-entry">
@@ -424,8 +470,8 @@ export default function TerminalApp({ data }: { data: SiteData }) {
           </p>
           {job.description.length > 0 ? (
             <ul className="term-bullets">
-              {job.description.map((item) => (
-                <li key={item}>{item}</li>
+              {job.description.map((item, index) => (
+                <li key={`${index}-${item.slice(0, 24)}`}>{item}</li>
               ))}
             </ul>
           ) : null}
@@ -437,7 +483,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
   const renderEducation = (): ReactNode => (
     <div className="term-stack">
       {data.education.length === 0 ? (
-        <p className="c-dim">No education added yet.</p>
+        <p className="c-dim">Coming soon.</p>
       ) : null}
       {data.education.map((item) => (
         <article key={item.id} className="term-entry">
@@ -453,7 +499,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
   const renderCerts = (): ReactNode => (
     <div className="term-stack">
       {data.certificates.length === 0 ? (
-        <p className="c-dim">No certificates added yet.</p>
+        <p className="c-dim">Coming soon.</p>
       ) : null}
       {data.certificates.map((cert) => {
         const href = safeHref(cert.credential_url);
@@ -477,14 +523,9 @@ export default function TerminalApp({ data }: { data: SiteData }) {
   );
 
   const renderResume = (): ReactNode => {
-    const href = safeHref(settings.resume_url) || settings.resume_url;
-    if (!settings.resume_url) {
-      return (
-        <p>
-          <span className="c-highlight">No resume uploaded yet.</span> Upload your
-          resume PDF in the admin panel at <span className="c-command">/admin</span>.
-        </p>
-      );
+    const href = safeHref(settings.resume_url);
+    if (!href) {
+      return <p className="c-dim">Resume coming soon.</p>;
     }
     return (
       <p>
@@ -501,6 +542,10 @@ export default function TerminalApp({ data }: { data: SiteData }) {
       { key: "contact", title: "Contact" },
       { key: "social", title: "Social links" },
     ];
+    const hasAny = data.contacts.some((item) => safeHref(item.href) || item.value.trim());
+    if (!hasAny) {
+      return <p className="c-dim">Contact details are coming soon.</p>;
+    }
     return (
       <div className="term-stack">
         {groups.map((group) => {
@@ -717,7 +762,7 @@ export default function TerminalApp({ data }: { data: SiteData }) {
 
   return (
     <div className="term-root" style={cssVars}>
-      <main className="term-window" aria-label="Terminal portfolio of Shyam Raj">
+      <main className="term-window" aria-label={`Terminal portfolio of ${settings.name}`}>
         <div className="term-bar">
           <div className="term-dots" aria-hidden="true">
             <span className="term-dot term-dot-red" />
@@ -860,8 +905,6 @@ export default function TerminalApp({ data }: { data: SiteData }) {
         <span>{settings.name}</span>
         <span className="c-dim"> | </span>
         <Link href="/simple">Simple View</Link>
-        <span className="c-dim"> | </span>
-        <Link href="/admin">Admin</Link>
       </footer>
     </div>
   );

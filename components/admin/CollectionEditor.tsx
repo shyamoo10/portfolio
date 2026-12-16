@@ -1,17 +1,11 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CollectionConfig, FieldConfig } from "@/lib/adminSchema";
-import {
-  ALLOWED_IMAGE_TYPES,
-  ALLOWED_PDF_TYPES,
-  DOCUMENT_BUCKET,
-  IMAGE_BUCKET,
-  MAX_IMAGE_BYTES,
-  MAX_PDF_BYTES,
-} from "@/lib/supabase/config";
+import { uploadCheckedFile } from "@/lib/adminUploads";
+import { validateRow } from "@/lib/adminValidation";
+import { LIMITS } from "@/lib/content";
 
 type Row = Record<string, unknown>;
 type Message = { type: "success" | "error"; text: string } | null;
@@ -30,13 +24,7 @@ function isNewRow(row: Row): boolean {
   return row.__isNew === true;
 }
 
-function cleanLines(value: unknown): string[] {
-  return linesOf(value)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
-function FileUploadField({
+function UploadField({
   supabase,
   kind,
   folder,
@@ -56,56 +44,24 @@ function FileUploadField({
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setError("");
-
-    const allowedTypes: readonly string[] = isImage
-      ? ALLOWED_IMAGE_TYPES
-      : ALLOWED_PDF_TYPES;
-    const maxBytes = isImage ? MAX_IMAGE_BYTES : MAX_PDF_BYTES;
-
-    if (!allowedTypes.includes(file.type)) {
-      setError(
-        isImage
-          ? "Only PNG, JPG, WebP or GIF images are allowed."
-          : "Only PDF files are allowed.",
-      );
-      return;
-    }
-    if (file.size > maxBytes) {
-      setError(
-        `File is too large. The limit is ${isImage ? "5 MB" : "10 MB"}.`,
-      );
-      return;
-    }
-
     setBusy(true);
-    const ext =
-      file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
-      (isImage ? "png" : "pdf");
-    const path = `${folder}/${crypto.randomUUID()}.${ext}`;
-    const bucket = isImage ? IMAGE_BUCKET : DOCUMENT_BUCKET;
-
-    const { error: uploadError } = await supabase.storage
-      .from(bucket)
-      .upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
-
-    if (uploadError) {
-      setError(`Upload failed: ${uploadError.message}`);
-      setBusy(false);
+    const result = await uploadCheckedFile(supabase, file, kind, folder);
+    setBusy(false);
+    if (result.error || !result.url) {
+      setError(result.error ?? "Upload failed. Please try again.");
       return;
     }
-
-    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
-    onChange(data.publicUrl);
-    setBusy(false);
+    onChange(result.url);
   }
 
   return (
     <div className="admin-upload">
       {value ? (
         isImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
           <img className="admin-thumb" src={value} alt="Current upload preview" />
         ) : (
-          <a href={value} target="_blank" rel="noreferrer noopener">
+          <a href={value} target="_blank" rel="noopener noreferrer">
             Open current PDF
           </a>
         )
@@ -115,9 +71,7 @@ function FileUploadField({
       <input
         className="admin-file-input"
         type="file"
-        accept={
-          isImage ? "image/png,image/jpeg,image/webp,image/gif" : "application/pdf,.pdf"
-        }
+        accept={isImage ? "image/png,image/jpeg,image/webp,image/gif" : "application/pdf,.pdf"}
         disabled={busy}
         aria-label={isImage ? "Upload image" : "Upload PDF"}
         onChange={(event) => {
@@ -139,6 +93,7 @@ function FileUploadField({
         value={value}
         placeholder="Or paste a file URL"
         aria-label={isImage ? "Image URL" : "PDF URL"}
+        maxLength={LIMITS.url}
         onChange={(event) => onChange(event.target.value)}
       />
     </div>
@@ -161,19 +116,15 @@ function FieldInput({
 
   let control;
   if (field.type === "textarea" || field.type === "lines") {
-    const text =
-      field.type === "lines" ? linesOf(value).join("\n") : textOf(value);
+    const text = field.type === "lines" ? linesOf(value).join("\n") : textOf(value);
     control = (
       <textarea
         id={id}
-        className={
-          field.type === "textarea"
-            ? "admin-textarea"
-            : "admin-textarea"
-        }
+        className="admin-textarea"
         rows={field.type === "lines" ? 4 : 3}
         value={text}
         placeholder={field.placeholder}
+        maxLength={field.type === "lines" ? LIMITS.maxLines * LIMITS.longLine : 4000}
         onChange={(event) =>
           onChange(
             field.type === "lines"
@@ -201,7 +152,7 @@ function FieldInput({
     );
   } else if (field.type === "image" || field.type === "pdf") {
     control = (
-      <FileUploadField
+      <UploadField
         supabase={supabase}
         kind={field.type}
         folder="projects"
@@ -217,6 +168,7 @@ function FieldInput({
         type={field.type === "url" ? "url" : "text"}
         value={textOf(value)}
         placeholder={field.placeholder}
+        maxLength={field.type === "url" ? LIMITS.url : LIMITS.shortText}
         onChange={(event) => onChange(event.target.value)}
       />
     );
@@ -252,7 +204,7 @@ export default function CollectionEditor({
     if (error) {
       setMessage({
         type: "error",
-        text: `Could not load ${config.title.toLowerCase()}: ${error.message}`,
+        text: `Could not load ${config.title.toLowerCase()}. Check the database setup.`,
       });
     } else {
       setRows(
@@ -296,22 +248,12 @@ export default function CollectionEditor({
 
   async function saveRow(row: Row) {
     const id = textOf(row.id);
-    for (const field of config.fields) {
-      if (field.required && !textOf(row[field.name]).trim()) {
-        setMessage({
-          type: "error",
-          text: `Please fill in the "${field.label}" field.`,
-        });
-        return;
-      }
+    const checked = validateRow(config, row);
+    if (!checked.ok) {
+      setMessage({ type: "error", text: checked.error });
+      return;
     }
-
-    const payload: Row = {};
-    for (const field of config.fields) {
-      payload[field.name] =
-        field.type === "lines" ? cleanLines(row[field.name]) : (row[field.name] ?? "");
-    }
-    payload.sort_order = Number(row.sort_order) || 0;
+    const payload: Row = checked.payload;
 
     setBusyId(id);
     setMessage(null);
@@ -323,16 +265,11 @@ export default function CollectionEditor({
         .select()
         .single();
       if (error) {
-        setMessage({
-          type: "error",
-          text: `Could not save: ${error.message}`,
-        });
+        setMessage({ type: "error", text: "Could not save. Check the fields and try again." });
       } else {
         setRows((prev) =>
           prev.map((item) =>
-            item.id === id
-              ? { ...(data as Row), __isNew: false }
-              : item,
+            item.id === id ? { ...(data as Row), __isNew: false } : item,
           ),
         );
         setMessage({ type: "success", text: "Saved. The site is updated." });
@@ -343,16 +280,11 @@ export default function CollectionEditor({
         .update(payload)
         .eq("id", id);
       if (error) {
-        setMessage({
-          type: "error",
-          text: `Could not save: ${error.message}`,
-        });
+        setMessage({ type: "error", text: "Could not save. Check the fields and try again." });
       } else {
         setRows((prev) =>
           prev.map((item) =>
-            item.id === id
-              ? { ...item, ...payload, __isNew: false }
-              : item,
+            item.id === id ? { ...item, ...payload, __isNew: false } : item,
           ),
         );
         setMessage({ type: "success", text: "Saved. The site is updated." });
@@ -368,16 +300,14 @@ export default function CollectionEditor({
       return;
     }
     const label = textOf(row[config.titleField]) || config.itemLabel;
-    const confirmed = window.confirm(
-      `Delete "${label}"? This cannot be undone.`,
-    );
+    const confirmed = window.confirm(`Delete "${label}"? This cannot be undone.`);
     if (!confirmed) return;
 
     setBusyId(id);
     setMessage(null);
     const { error } = await supabase.from(config.table).delete().eq("id", id);
     if (error) {
-      setMessage({ type: "error", text: `Could not delete: ${error.message}` });
+      setMessage({ type: "error", text: "Could not delete. Please try again." });
     } else {
       setRows((prev) => prev.filter((item) => item.id !== id));
       setMessage({ type: "success", text: "Deleted." });
@@ -424,21 +354,12 @@ export default function CollectionEditor({
     setMessage(null);
 
     const [first, second] = await Promise.all([
-      supabase
-        .from(config.table)
-        .update({ sort_order: newCurrentOrder })
-        .eq("id", current.id),
-      supabase
-        .from(config.table)
-        .update({ sort_order: newNeighbourOrder })
-        .eq("id", neighbour.id),
+      supabase.from(config.table).update({ sort_order: newCurrentOrder }).eq("id", current.id),
+      supabase.from(config.table).update({ sort_order: newNeighbourOrder }).eq("id", neighbour.id),
     ]);
 
     if (first.error || second.error) {
-      setMessage({
-        type: "error",
-        text: `Could not reorder: ${first.error?.message ?? second.error?.message ?? "unknown error"}`,
-      });
+      setMessage({ type: "error", text: "Could not reorder. Please try again." });
       setRows(previous);
     } else {
       setMessage({ type: "success", text: "Order saved." });
