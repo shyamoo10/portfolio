@@ -4,14 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeSettings } from "@/lib/data";
 import { DEFAULT_SETTINGS } from "@/lib/defaults";
-import {
-  ALLOWED_IMAGE_TYPES,
-  ALLOWED_PDF_TYPES,
-  DOCUMENT_BUCKET,
-  IMAGE_BUCKET,
-  MAX_IMAGE_BYTES,
-  MAX_PDF_BYTES,
-} from "@/lib/supabase/config";
+import { uploadCheckedFile } from "@/lib/adminUploads";
+import { validateSettings } from "@/lib/adminValidation";
+import { LIMITS } from "@/lib/content";
 import { themeToCssVars } from "@/lib/themes";
 import type { SiteSettings, ThemeColors } from "@/lib/types";
 
@@ -50,39 +45,14 @@ function UploadControl({
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setError("");
-    const allowed: readonly string[] = isImage
-      ? ALLOWED_IMAGE_TYPES
-      : ALLOWED_PDF_TYPES;
-    const maxBytes = isImage ? MAX_IMAGE_BYTES : MAX_PDF_BYTES;
-    if (!allowed.includes(file.type)) {
-      setError(
-        isImage
-          ? "Only PNG, JPG, WebP or GIF images are allowed."
-          : "Only PDF files are allowed.",
-      );
-      return;
-    }
-    if (file.size > maxBytes) {
-      setError(`File is too large. The limit is ${isImage ? "5 MB" : "10 MB"}.`);
-      return;
-    }
     setBusy(true);
-    const ext =
-      file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
-      (isImage ? "png" : "pdf");
-    const path = `${folder}/${crypto.randomUUID()}.${ext}`;
-    const bucket = isImage ? IMAGE_BUCKET : DOCUMENT_BUCKET;
-    const { error: uploadError } = await supabase.storage
-      .from(bucket)
-      .upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
-    if (uploadError) {
-      setError(`Upload failed: ${uploadError.message}`);
-      setBusy(false);
+    const result = await uploadCheckedFile(supabase, file, kind, folder);
+    setBusy(false);
+    if (result.error || !result.url) {
+      setError(result.error ?? "Upload failed. Please try again.");
       return;
     }
-    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
-    onChange(data.publicUrl);
-    setBusy(false);
+    onChange(result.url);
   }
 
   return (
@@ -92,7 +62,7 @@ function UploadControl({
           // eslint-disable-next-line @next/next/no-img-element
           <img className="admin-thumb" src={value} alt="Current upload preview" />
         ) : (
-          <a href={value} target="_blank" rel="noreferrer noopener">
+          <a href={value} target="_blank" rel="noopener noreferrer">
             Open current PDF
           </a>
         )
@@ -124,6 +94,7 @@ function UploadControl({
         value={value}
         placeholder="Or paste a file URL"
         aria-label={isImage ? "Photo URL" : "Resume PDF URL"}
+        maxLength={LIMITS.url}
         onChange={(event) => onChange(event.target.value)}
       />
     </div>
@@ -152,7 +123,7 @@ export default function SettingsEditor({
     if (error) {
       setMessage({
         type: "error",
-        text: `Could not load settings: ${error.message}`,
+        text: "Could not load settings. Check the database setup.",
       });
       setSettings(DEFAULT_SETTINGS);
     } else {
@@ -181,26 +152,20 @@ export default function SettingsEditor({
 
   async function save() {
     if (!settings) return;
-    if (section === "site") {
-      for (const field of COLOR_FIELDS) {
-        if (!HEX_COLOR.test(settings.colors[field.key].trim())) {
-          setMessage({
-            type: "error",
-            text: `The "${field.label}" color must be a hex value like #1a1b26.`,
-          });
-          return;
-        }
-      }
+    const checked = validateSettings(settings, section);
+    if (!checked.ok) {
+      setMessage({ type: "error", text: checked.error });
+      return;
     }
     setSaving(true);
     setMessage(null);
     const { error } = await supabase.from("site_settings").upsert({
       id: 1,
-      ...settings,
+      ...checked.payload,
       updated_at: new Date().toISOString(),
     });
     if (error) {
-      setMessage({ type: "error", text: `Could not save: ${error.message}` });
+      setMessage({ type: "error", text: "Could not save. Check the fields and try again." });
     } else {
       setMessage({
         type: "success",
@@ -243,20 +208,10 @@ export default function SettingsEditor({
       <section className="admin-card">
         <div className="admin-card-head">
           <h2 className="admin-card-title">{title}</h2>
-          <a
-            className="admin-btn admin-btn-small"
-            href="/"
-            target="_blank"
-            rel="noreferrer noopener"
-          >
+          <a className="admin-btn admin-btn-small" href="/" target="_blank" rel="noopener noreferrer">
             Preview site
           </a>
-          <a
-            className="admin-btn admin-btn-small"
-            href="/simple"
-            target="_blank"
-            rel="noreferrer noopener"
-          >
+          <a className="admin-btn admin-btn-small" href="/simple" target="_blank" rel="noopener noreferrer">
             Preview Simple View
           </a>
         </div>
@@ -270,6 +225,7 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="text"
                 value={settings.name}
+                maxLength={LIMITS.name}
                 onChange={(event) => update({ name: event.target.value })}
               />
             </div>
@@ -280,6 +236,7 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="text"
                 value={settings.role}
+                maxLength={LIMITS.role}
                 onChange={(event) => update({ role: event.target.value })}
               />
             </div>
@@ -290,13 +247,10 @@ export default function SettingsEditor({
                 className="admin-textarea"
                 rows={2}
                 value={settings.welcome_message}
-                onChange={(event) =>
-                  update({ welcome_message: event.target.value })
-                }
+                maxLength={LIMITS.welcome}
+                onChange={(event) => update({ welcome_message: event.target.value })}
               />
-              <p className="admin-field-help">
-                Shown under the intro on the terminal home page.
-              </p>
+              <p className="admin-field-help">Shown under the intro on the terminal home page.</p>
             </div>
             <div className="admin-field admin-field-full">
               <label htmlFor="set-intro">Intro sentence</label>
@@ -305,11 +259,10 @@ export default function SettingsEditor({
                 className="admin-textarea"
                 rows={2}
                 value={settings.intro_text}
+                maxLength={LIMITS.intro}
                 onChange={(event) => update({ intro_text: event.target.value })}
               />
-              <p className="admin-field-help">
-                Shown as: Name | Role. Intro sentence
-              </p>
+              <p className="admin-field-help">Shown as: Name | Role. Intro sentence</p>
             </div>
             <div className="admin-field admin-field-full">
               <label htmlFor="set-about">About me</label>
@@ -317,11 +270,10 @@ export default function SettingsEditor({
                 id="set-about"
                 className="admin-textarea admin-textarea-tall"
                 value={settings.about_text}
+                maxLength={LIMITS.about}
                 onChange={(event) => update({ about_text: event.target.value })}
               />
-              <p className="admin-field-help">
-                Leave one empty line between paragraphs.
-              </p>
+              <p className="admin-field-help">Leave one empty line between paragraphs.</p>
             </div>
             <div className="admin-field">
               <label htmlFor="set-location">Location</label>
@@ -330,6 +282,7 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="text"
                 value={settings.location}
+                maxLength={LIMITS.location}
                 onChange={(event) => update({ location: event.target.value })}
               />
             </div>
@@ -340,6 +293,7 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="text"
                 value={settings.availability}
+                maxLength={LIMITS.availability}
                 onChange={(event) => update({ availability: event.target.value })}
               />
             </div>
@@ -350,8 +304,12 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="email"
                 value={settings.email}
+                maxLength={LIMITS.email}
                 onChange={(event) => update({ email: event.target.value })}
               />
+              <p className="admin-field-help">
+                Shown only when you fill it in. Leave it empty to hide your email.
+              </p>
             </div>
           </div>
         ) : null}
@@ -390,6 +348,7 @@ export default function SettingsEditor({
                 className="admin-input"
                 type="text"
                 value={settings.site_title}
+                maxLength={LIMITS.siteTitle}
                 onChange={(event) => update({ site_title: event.target.value })}
               />
             </div>
@@ -400,9 +359,8 @@ export default function SettingsEditor({
                 className="admin-textarea"
                 rows={2}
                 value={settings.welcome_message}
-                onChange={(event) =>
-                  update({ welcome_message: event.target.value })
-                }
+                maxLength={LIMITS.welcome}
+                onChange={(event) => update({ welcome_message: event.target.value })}
               />
             </div>
             {COLOR_FIELDS.map((field) => (
@@ -418,9 +376,7 @@ export default function SettingsEditor({
                         : "#1a1b26"
                     }
                     aria-label={`Pick ${field.label} color`}
-                    onChange={(event) =>
-                      updateColor(field.key, event.target.value)
-                    }
+                    onChange={(event) => updateColor(field.key, event.target.value)}
                   />
                   <input
                     id={`color-${field.key}`}
@@ -428,9 +384,7 @@ export default function SettingsEditor({
                     type="text"
                     value={settings.colors[field.key]}
                     placeholder="#1a1b26"
-                    onChange={(event) =>
-                      updateColor(field.key, event.target.value)
-                    }
+                    onChange={(event) => updateColor(field.key, event.target.value)}
                   />
                 </div>
               </div>
@@ -442,17 +396,11 @@ export default function SettingsEditor({
                 aria-label="Color preview"
               >
                 <p style={{ margin: 0 }}>
-                  <span style={{ color: "var(--term-prompt)" }}>
-                    shyam@portfolio:~$
-                  </span>{" "}
+                  <span style={{ color: "var(--term-prompt)" }}>shyam@portfolio:~$</span>{" "}
                   <span style={{ color: "var(--term-command)" }}>projects</span>
                 </p>
-                <p style={{ margin: "4px 0 0", color: "var(--term-heading)" }}>
-                  Heading color
-                </p>
-                <p style={{ margin: "2px 0 0", color: "var(--term-highlight)" }}>
-                  Highlight color
-                </p>
+                <p style={{ margin: "4px 0 0", color: "var(--term-heading)" }}>Heading color</p>
+                <p style={{ margin: "2px 0 0", color: "var(--term-highlight)" }}>Highlight color</p>
               </div>
             </div>
           </div>
